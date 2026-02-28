@@ -1,0 +1,1096 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Image Processing Lab: Resizing & Compression</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    
+    <!-- KaTeX for Math -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/contrib/auto-render.min.js"></script>
+
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Sarabun:wght@300;400;500;700&family=Fira+Code:wght@400;500&display=swap');
+        
+        body { font-family: 'Sarabun', sans-serif; }
+        code, pre { font-family: 'Fira Code', monospace; }
+        
+        /* Custom Scrollbar */
+        .code-block::-webkit-scrollbar { height: 8px; }
+        .code-block::-webkit-scrollbar-track { background: #1e293b; }
+        .code-block::-webkit-scrollbar-thumb { background: #475569; border-radius: 4px; }
+        
+        .tab-btn.active {
+            border-bottom: 2px solid #2563eb;
+            color: #2563eb;
+            font-weight: bold;
+        }
+        
+        #interp-canvas { cursor: crosshair; }
+
+        /* DICOM Viewer Style */
+        .dicom-bg { background-color: #0f172a; color: #e2e8f0; }
+        .loupe {
+            border: 2px solid #ef4444;
+            border-radius: 50%;
+            overflow: hidden;
+            box-shadow: 0 0 10px rgba(0,0,0,0.5);
+        }
+    
+
+        /* --- Added for DICOM Compression Lab (tab3) --- */
+        /* สไตล์สำหรับแว่นขยาย */
+        .loupe-container {
+            position: absolute;
+            width: 140px;
+            height: 140px;
+            border: 3px solid #3b82f6;
+            border-radius: 50%;
+            overflow: hidden;
+            display: none;
+            pointer-events: none;
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.5);
+            background-color: black;
+            z-index: 50;
+        }
+        
+        .loupe-canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            image-rendering: pixelated; 
+        }
+
+        .loupe-crosshair {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 10px;
+            height: 10px;
+            transform: translate(-50%, -50%);
+            border: 1px solid rgba(255, 255, 255, 0.8);
+            border-radius: 50%;
+            pointer-events: none;
+        }
+
+        .radio-active {
+            border-color: #3b82f6;
+            background-color: #eff6ff;
+        }
+
+        /* ซ่อน Input File */
+        input[type="file"] {
+            display: none;
+        }
+</style>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen p-4">
+
+    <div class="max-w-6xl mx-auto space-y-6">
+        
+        <!-- Header -->
+        <header class="bg-white p-6 rounded-2xl shadow-sm border border-slate-200">
+            <h1 class="text-3xl font-bold text-blue-700 flex items-center gap-3">
+                <i data-lucide="image" class="w-8 h-8"></i>
+                ห้องทดลอง Image Processing
+            </h1>
+            <p class="text-slate-500 mt-2">
+                เรียนรู้กลไกของ Resizing, Interpolation และ Compression ในบริบทคอมพิวเตอร์กราฟิกและการแพทย์
+            </p>
+        </header>
+
+        <!-- Navigation -->
+        <div class="flex border-b border-slate-200 bg-white rounded-t-xl px-4 pt-2 gap-6 sticky top-0 z-50 shadow-sm overflow-x-auto">
+            <button onclick="switchTab('resize')" id="tab-resize" class="tab-btn active pb-3 px-2 text-slate-600 hover:text-blue-600 transition flex items-center gap-2 whitespace-nowrap">
+                <i data-lucide="scaling" class="w-4 h-4"></i> 1. Resizing vs Resampling
+            </button>
+            <button onclick="switchTab('interp')" id="tab-interp" class="tab-btn pb-3 px-2 text-slate-600 hover:text-blue-600 transition flex items-center gap-2 whitespace-nowrap">
+                <i data-lucide="grid" class="w-4 h-4"></i> 2. Interpolation Logic
+            </button>
+            <button onclick="switchTab('compress')" id="tab-compress" class="tab-btn pb-3 px-2 text-slate-600 hover:text-blue-600 transition flex items-center gap-2 whitespace-nowrap">
+                <i data-lucide="activity" class="w-4 h-4"></i> 3. DICOM Compression
+            </button>
+        </div>
+
+        <!-- MODULE 1: RESIZING VS RESAMPLING -->
+        <div id="content-resize" class="space-y-6">
+            
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-8">
+                
+                <!-- Section A: Physical Resizing -->
+                <div class="bg-white p-6 rounded-2xl shadow-sm border border-l-4 border-l-blue-500 border-slate-200">
+                    <h3 class="text-lg font-bold text-blue-800 flex items-center gap-2 mb-4">
+                        <i data-lucide="printer" class="w-5 h-5"></i> 1. Resizing (เปลี่ยนขนาดพิมพ์)
+                    </h3>
+                    <p class="text-sm text-slate-600 mb-4 h-10">
+                        เปลี่ยนความกว้าง/ยาวทางกายภาพ (cm/inch) โดยการเปลี่ยน <strong>DPI (ความหนาแน่น)</strong> แต่จำนวนพิกเซลในไฟล์ <strong>เท่าเดิม</strong>
+                    </p>
+
+                    <!-- Visualizer A -->
+                    <div class="bg-slate-100 p-4 rounded-xl flex flex-col items-center justify-center min-h-[250px] relative overflow-hidden border border-slate-300">
+                        <div id="visual-resize" class="bg-slate-300 transition-all duration-300 flex items-center justify-center relative" style="width: 150px; height: 150px; background-image: radial-gradient(circle, #3b82f6 2px, transparent 2.5px); background-size: 15px 15px;">
+                            <span class="bg-white/80 text-[10px] px-1 rounded absolute bottom-1 right-1">10x10 Pixels</span>
+                        </div>
+                        
+                        <!-- Ruler overlay -->
+                        <div class="absolute bottom-4 w-full px-8 flex justify-between text-[10px] text-slate-400 font-mono">
+                            <span>0cm</span>
+                            <span>Physical Scale</span>
+                            <span>10cm</span>
+                        </div>
+                        <div class="absolute bottom-8 w-[calc(100%-4rem)] h-px bg-slate-400"></div>
+                    </div>
+
+                    <!-- Controls A -->
+                    <div class="mt-4 space-y-2">
+                        <div class="flex justify-between text-sm font-bold text-slate-700">
+                            <span>Print Size (ขนาดรูป)</span>
+                            <span id="val-print-size" class="text-blue-600">Small</span>
+                        </div>
+                        <input type="range" id="slider-resize" min="0.5" max="2.0" step="0.1" value="1.0" class="w-full h-2 bg-slate-200 rounded-lg appearance-none cursor-pointer">
+                        <div class="flex justify-between text-xs text-slate-500 font-mono bg-blue-50 p-2 rounded">
+                            <span>Pixels: <b>100</b> (คงที่)</span>
+                            <span>DPI: <b id="val-dpi">High</b> (เปลี่ยน)</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Section B: Resampling -->
+                <div class="bg-white p-6 rounded-2xl shadow-sm border border-l-4 border-l-orange-500 border-slate-200">
+                    <h3 class="text-lg font-bold text-orange-800 flex items-center gap-2 mb-4">
+                        <i data-lucide="monitor" class="w-5 h-5"></i> 2. Resampling (เปลี่ยนจำนวนพิกเซล)
+                    </h3>
+                    <p class="text-sm text-slate-600 mb-4 h-10">
+                        การเพิ่มหรือลด <strong>จำนวนพิกเซลจริง</strong> ในไฟล์ภาพ ต้องมีการคำนวณสร้างเม็ดสีใหม่ (Interpolation)
+                    </p>
+
+                    <!-- Visualizer B -->
+                    <div class="bg-slate-100 p-4 rounded-xl flex flex-col items-center justify-center min-h-[250px] border border-slate-300">
+                        <div id="visual-resample" class="bg-slate-300 transition-all duration-300 flex items-center justify-center relative" style="width: 150px; height: 150px; background-image: radial-gradient(circle, #f97316 2px, transparent 2.5px); background-size: 15px 15px;">
+                        </div>
+                    </div>
+
+                    <!-- Controls B -->
+                    <div class="mt-4 space-y-2">
+                        <div class="flex justify-between text-sm font-bold text-slate-700">
+                            <span>Pixel Count (จำนวนพิกเซล)</span>
+                            <span id="val-pixel-count" class="text-orange-600">10x10</span>
+                        </div>
+                        <input type="range" id="slider-resample" min="5" max="20" step="1" value="10" class="w-full h-2 bg-slate-200 rounded-lg appearance-none cursor-pointer">
+                        <div class="flex justify-between text-xs text-slate-500 font-mono bg-orange-50 p-2 rounded">
+                            <span>Size: <b>10x10cm</b> (คงที่)</span>
+                            <span>Pixels: <b id="val-total-pixels">100</b> (เปลี่ยน)</span>
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+
+            <!-- Comparison Table -->
+            <div class="bg-slate-900 text-slate-200 p-6 rounded-2xl shadow-lg">
+                <h4 class="font-bold text-white mb-4 flex items-center gap-2">
+                    <i data-lucide="table-2" class="w-5 h-5"></i> ตารางเปรียบเทียบความแตกต่าง
+                </h4>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-sm text-left">
+                        <thead class="text-slate-400 uppercase bg-slate-800 border-b border-slate-700">
+                            <tr>
+                                <th class="px-4 py-3">คุณสมบัติ</th>
+                                <th class="px-4 py-3 text-blue-400">Resizing</th>
+                                <th class="px-4 py-3 text-orange-400">Resampling</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-700">
+                            <tr>
+                                <td class="px-4 py-3 font-bold">จำนวนพิกเซล (Pixel Data)</td>
+                                <td class="px-4 py-3">เท่าเดิม (ไม่แตะต้องข้อมูลภาพ)</td>
+                                <td class="px-4 py-3">เปลี่ยนแปลง (มีการลบ/สร้างใหม่)</td>
+                            </tr>
+                            <tr>
+                                <td class="px-4 py-3 font-bold">ขนาดไฟล์ (File Size)</td>
+                                <td class="px-4 py-3">เท่าเดิม</td>
+                                <td class="px-4 py-3">เปลี่ยนตามจำนวนพิกเซล</td>
+                            </tr>
+                            <tr>
+                                <td class="px-4 py-3 font-bold">คุณภาพความคมชัด</td>
+                                <td class="px-4 py-3">คงเดิม (แค่แสดงผลใหญ่/เล็ก)</td>
+                                <td class="px-4 py-3">ลดลง (ถ้าลดขนาด) หรือ เบลอ (ถ้าขยาย)</td>
+                            </tr>
+                            <tr class="bg-slate-800/50">
+                                <td class="px-4 py-3 font-bold">การใช้งานทางการแพทย์</td>
+                                <td class="px-4 py-3">ปรับขนาดเพื่อพิมพ์ฟิล์ม X-ray ให้ตรงสเกลจริง</td>
+                                <td class="px-4 py-3">ลดขนาดเพื่อส่งผ่านระบบ PACS หรือ AI Processing</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- MODULE 2: INTERPOLATION (Updated Legend) -->
+        <div id="content-interp" class="hidden space-y-6">
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                <!-- Visualizer (Grid) -->
+                <div class="lg:col-span-7 bg-white p-6 rounded-2xl shadow-sm border border-slate-200">
+                    <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-4 gap-2">
+                        <div>
+                            <h2 class="text-xl font-bold text-slate-700 flex items-center gap-2">
+                                <i data-lucide="scan" class="w-5 h-5"></i> จำลองการซูม (Zoom Simulation)
+                            </h2>
+                            <p class="text-xs text-slate-500">นี่คือภาพ 4x4 พิกเซล ที่ถูกขยายใหญ่ขึ้น</p>
+                        </div>
+                        <div class="flex gap-2">
+                            <button onclick="setInterpMode('nearest')" id="btn-nearest" class="px-3 py-1 text-xs font-bold rounded border bg-blue-100 text-blue-700 border-blue-300">Nearest</button>
+                            <button onclick="setInterpMode('bilinear')" id="btn-bilinear" class="px-3 py-1 text-xs font-bold rounded border bg-white text-slate-600 hover:bg-slate-50">Bilinear</button>
+                            <button onclick="setInterpMode('bicubic')" id="btn-bicubic" class="px-3 py-1 text-xs font-bold rounded border bg-white text-slate-600 hover:bg-slate-50">Bicubic</button>
+                        </div>
+                    </div>
+                    
+                    <div class="relative w-full aspect-square bg-slate-50 border border-slate-200 rounded-xl overflow-hidden cursor-crosshair shadow-inner" id="interp-container">
+                        <canvas id="interp-canvas" class="w-full h-full"></canvas>
+                        
+                        <!-- Color Preview Box (Floating) -->
+                        <div id="pixel-preview" class="absolute hidden top-2 left-2 bg-white p-2 rounded-lg shadow-lg border border-slate-200 w-32 pointer-events-none z-10">
+                            <div class="text-xs font-bold text-slate-500 mb-1">Result Color</div>
+                            <div id="preview-color-box" class="w-full h-8 rounded border border-slate-300 mb-1"></div>
+                            <div id="preview-rgb" class="text-[10px] font-mono text-center">RGB(0,0,0)</div>
+                        </div>
+                    </div>
+                    <p class="text-sm text-slate-500 mt-4 text-center bg-blue-50 p-2 rounded">
+                        <i data-lucide="mouse-pointer" class="w-4 h-4 inline mr-1"></i>
+                        <strong>วิธีเล่น:</strong> ลากเมาส์ไปบนตาราง เพื่อดูว่าถ้าเราจะสร้างจุดสีใหม่ตรงนั้น คอมพิวเตอร์จะคำนวณสีออกมาเป็นอย่างไร
+                    </p>
+                </div>
+
+                <!-- Theory & Math -->
+                <div class="lg:col-span-5 space-y-6">
+                    <div class="bg-white p-6 rounded-2xl shadow-sm border border-slate-200 min-h-[300px]">
+                        <h3 id="interp-title" class="font-bold text-lg text-blue-700 mb-2">Nearest Neighbor</h3>
+                        <p id="interp-desc" class="text-sm text-slate-600 mb-4">
+                            เลือกสีจาก "กล่องสี่เหลี่ยม" ที่เมาส์ชี้อยู่โดยตรง (ไม่มีการผสมสี) ภาพที่ได้จะเป็นเหลี่ยม ๆ
+                        </p>
+                        
+                        <div class="bg-slate-50 p-4 rounded-lg border border-slate-200 mb-4">
+                            <div id="interp-math" class="text-sm overflow-x-auto py-2">
+                                $$ I'(x, y) = I(\text{round}(x), \text{round}(y)) $$
+                            </div>
+                            <!-- Dynamic Variable Legend -->
+                            <div id="interp-vars" class="border-t border-slate-200 mt-2 pt-2 text-xs text-slate-500 font-mono leading-relaxed">
+                                <b>ตัวแปร:</b><br>
+                                I'(x,y) : จุดสีผลลัพธ์<br>
+                                round() : ปัดเศษหาจุดพิกเซลที่ใกล้ที่สุด (พิกเซลเดียว)
+                            </div>
+                        </div>
+
+                        <div class="text-xs text-slate-500">
+                            <ul class="list-disc list-inside space-y-2">
+                                <li class="flex items-center gap-2"><span class="block w-4 h-4 border border-slate-300 shadow-sm" style="background: linear-gradient(135deg, #ef4444 0%, #3b82f6 100%);"></span> <strong>ตารางสี:</strong> แทนเม็ดพิกเซลต้นฉบับ 4x4 จุด</li>
+                                <li class="flex items-center gap-2"><div class="w-3 h-3 rounded-full bg-white border-2 border-black"></div> <strong>จุดขาว:</strong> ตำแหน่งเมาส์ (Sub-pixel)</li>
+                                <li class="flex items-center gap-2"><div class="w-8 h-1 bg-white border border-slate-300"></div> <strong>เส้นขาว:</strong> โยงไปยังพิกเซลที่ถูกนำมาคำนวณ</li>
+                            </ul>
+                        </div>
+                    </div>
+
+                    <div class="bg-slate-900 p-6 rounded-2xl shadow-lg">
+                        <h3 class="font-bold text-slate-300 mb-3 flex items-center gap-2">
+                            <i data-lucide="code" class="w-5 h-5"></i> Python Code
+                        </h3>
+                        <pre class="code-block text-xs text-green-400 overflow-x-auto">
+import cv2
+
+# Nearest Neighbor (ภาพแตกเป็นเหลี่ยม)
+img_nn = cv2.resize(img, None, fx=10, fy=10, 
+           interpolation=<span id="code-interp-const" class="text-yellow-400 font-bold">cv2.INTER_NEAREST</span>)
+
+# Bilinear (ภาพนวลขึ้น ปกติใช้ตัวนี้)
+img_lin = cv2.resize(img, None, fx=10, fy=10, 
+           interpolation=cv2.INTER_LINEAR)
+
+# Bicubic (คมชัดสุด สำหรับภาพถ่าย)
+img_cub = cv2.resize(img, None, fx=10, fy=10, 
+           interpolation=cv2.INTER_CUBIC)
+                        </pre>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- MODULE 3: DICOM COMPRESSION -->
+        <div id="content-compress" class="hidden space-y-6">
+    <div class="max-w-7xl mx-auto space-y-4 w-full flex-grow flex flex-col">
+        
+        <!-- Header & Upload -->
+        <header class="bg-white px-6 py-4 rounded-2xl shadow-sm border border-gray-100 flex flex-col md:flex-row items-center justify-between gap-4">
+            <div class="flex items-center gap-4 w-full md:w-auto">
+                <div class="p-3 bg-blue-100 text-blue-600 rounded-xl hidden md:block">
+                    <i data-lucide="file-image" class="w-6 h-6"></i>
+                </div>
+                <div>
+                    <h1 class="text-xl md:text-2xl font-bold text-gray-900 leading-tight">DICOM Compression Lab</h1>
+                    <p class="text-sm text-gray-500">เปรียบเทียบภาพต้นฉบับ vs ภาพหลังการบีบอัด</p>
+                </div>
+            </div>
+            
+            <!-- Upload Button -->
+            <label class="w-full md:w-auto flex justify-center items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-5 py-2.5 rounded-xl cursor-pointer transition-colors shadow-sm font-medium">
+                <i data-lucide="upload-cloud" class="w-5 h-5"></i>
+                อัปโหลดภาพของคุณ
+                <input type="file" id="image-upload" accept="image/*">
+            </label>
+        </header>
+
+        <!-- Control Dashboard (Top Grid) -->
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            
+            <!-- Box 1: Mode Selection -->
+            <div class="bg-white p-5 rounded-2xl shadow-sm border border-gray-100 flex flex-col justify-center">
+                <h2 class="font-bold text-gray-700 flex items-center gap-2 mb-3 text-sm">
+                    <i data-lucide="settings" class="w-4 h-4 text-blue-500"></i> โหมดการบีบอัด
+                </h2>
+                <div class="grid grid-cols-2 gap-3">
+                    <label id="lbl-lossless" class="flex flex-col items-center justify-center p-2 rounded-xl border-2 cursor-pointer transition-colors radio-active text-center">
+                        <input type="radio" name="compType" value="lossless" checked class="hidden">
+                        <span class="font-semibold text-sm">Lossless</span>
+                        <span class="text-xs text-gray-500">(100% ชัดเจน)</span>
+                    </label>
+                    <label id="lbl-lossy" class="flex flex-col items-center justify-center p-2 rounded-xl border-2 border-gray-100 cursor-pointer transition-colors hover:bg-gray-50 text-center">
+                        <input type="radio" name="compType" value="lossy" class="hidden">
+                        <span class="font-semibold text-sm">Lossy</span>
+                        <span class="text-xs text-gray-500">(ลดทอนคุณภาพ)</span>
+                    </label>
+                </div>
+            </div>
+
+            <!-- Box 2: Quality & Tools -->
+            <div class="bg-white p-5 rounded-2xl shadow-sm border border-gray-100 flex flex-col justify-center gap-4">
+                <div id="quality-control" class="opacity-50 pointer-events-none transition-opacity">
+                    <div class="flex justify-between items-center mb-1">
+                        <label class="font-bold text-gray-700 text-sm flex items-center gap-2">
+                            <i data-lucide="sliders" class="w-4 h-4 text-orange-500"></i> ระดับคุณภาพ (Lossy)
+                        </label>
+                        <span id="quality-val" class="text-sm font-bold text-blue-600 bg-blue-50 px-2 py-0.5 rounded">100%</span>
+                    </div>
+                    <input type="range" id="quality-slider" min="1" max="100" value="100" class="w-full h-1.5 bg-gray-200 rounded-lg appearance-none cursor-pointer">
+                </div>
+
+                <div class="pt-1 border-t border-gray-100 mt-auto">
+                    <label class="flex items-center gap-2 cursor-pointer w-fit">
+                        <input type="checkbox" id="toggle-diff" class="w-4 h-4 rounded text-blue-600 focus:ring-blue-500">
+                        <span class="font-medium text-sm text-gray-700">แสดงแผนผังความต่าง (Diff Map)</span>
+                    </label>
+                </div>
+            </div>
+
+            <!-- Box 3: Metrics -->
+            <div class="bg-white p-5 rounded-2xl shadow-sm border border-gray-100 flex flex-col justify-center">
+                <div class="flex justify-between items-center mb-2">
+                    <span class="font-bold text-gray-700 text-sm flex items-center gap-2">
+                        <i data-lucide="activity" class="w-4 h-4 text-emerald-500"></i> รายละเอียดคงเหลือ
+                    </span>
+                    <span id="metric-fidelity" class="font-bold text-green-600 text-lg">100%</span>
+                </div>
+                <div class="w-full bg-gray-100 rounded-full h-2 mb-3">
+                    <div id="fidelity-bar" class="bg-green-500 h-2 rounded-full transition-all duration-300" style="width: 100%"></div>
+                </div>
+                <div class="flex justify-between text-xs text-gray-500 mb-2">
+                    <span><i data-lucide="hard-drive" class="w-3 h-3 inline"></i> ขนาด: <strong id="metric-size" class="text-gray-800">256 KB</strong></span>
+                    <span><i data-lucide="minimize-2" class="w-3 h-3 inline"></i> อัตราส่วน: <strong id="metric-ratio" class="text-gray-800">2.0 : 1</strong></span>
+                </div>
+                <div id="metric-status" class="px-2 py-1.5 rounded-md text-xs font-medium bg-green-100 text-green-700 flex items-center gap-1.5 justify-center transition-colors">
+                    <i data-lucide="check-circle" class="w-3.5 h-3.5 flex-shrink-0"></i>
+                    <span>เหมาะสำหรับการวินิจฉัย (Diagnostic)</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Image Viewers (Bottom Area) -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4 flex-grow min-h-[500px]">
+            
+            <!-- Original Image -->
+            <div class="bg-black rounded-2xl shadow-md overflow-hidden relative flex flex-col border-2 border-gray-800">
+                <div class="absolute top-0 left-0 w-full p-3 z-10 bg-gradient-to-b from-black/80 to-transparent text-white flex justify-between pointer-events-none">
+                    <span class="font-semibold text-sm tracking-wide text-gray-200 flex items-center gap-2">
+                        <span class="w-2 h-2 rounded-full bg-blue-500"></span> ภาพต้นฉบับ (Original)
+                    </span>
+                </div>
+                
+                <div class="canvas-wrapper relative w-full h-full flex items-center justify-center cursor-crosshair group" id="wrapper-orig">
+                    <canvas id="canvas-orig" class="max-w-full max-h-full object-contain" width="512" height="512"></canvas>
+                    <div id="loupe-orig" class="loupe-container">
+                        <canvas id="loupe-canvas-orig" class="loupe-canvas" width="100" height="100"></canvas>
+                        <div class="loupe-crosshair"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Compressed Image -->
+            <div class="bg-black rounded-2xl shadow-md overflow-hidden relative flex flex-col border-2 border-gray-800">
+                <div class="absolute top-0 left-0 w-full p-3 z-10 bg-gradient-to-b from-black/80 to-transparent text-white flex justify-between pointer-events-none">
+                    <span id="view-title-comp" class="font-semibold text-sm tracking-wide text-blue-400 flex items-center gap-2">
+                        <span class="w-2 h-2 rounded-full bg-blue-500"></span> หลังบีบอัด (Lossless)
+                    </span>
+                </div>
+                
+                <div class="canvas-wrapper relative w-full h-full flex items-center justify-center cursor-crosshair group" id="wrapper-comp">
+                    <canvas id="canvas-comp" class="max-w-full max-h-full object-contain" width="512" height="512"></canvas>
+                    <div id="loupe-comp" class="loupe-container border-blue-400">
+                        <canvas id="loupe-canvas-comp" class="loupe-canvas" width="100" height="100"></canvas>
+                        <div class="loupe-crosshair"></div>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    
+        </div>
+
+    </div>
+
+    <!-- Scripts -->
+    <script>
+        // Init Icons
+        lucide.createIcons();
+
+        // Safe KaTeX Rendering
+        document.addEventListener("DOMContentLoaded", function() {
+            if (typeof renderMathInElement === 'function') {
+                renderMathInElement(document.body);
+            }
+        });
+
+        // --- TAB LOGIC ---
+        function switchTab(tab) {
+            ['resize', 'interp', 'compress'].forEach(t => {
+                document.getElementById(`content-${t}`).classList.add('hidden');
+                document.getElementById(`tab-${t}`).classList.remove('active', 'border-b-2', 'border-blue-600', 'text-blue-600', 'font-bold');
+                document.getElementById(`tab-${t}`).classList.add('text-slate-600');
+            });
+            document.getElementById(`content-${tab}`).classList.remove('hidden');
+            const btn = document.getElementById(`tab-${tab}`);
+            btn.classList.add('active', 'border-b-2', 'border-blue-600', 'text-blue-600', 'font-bold');
+            btn.classList.remove('text-slate-600');
+
+            if(tab === 'resize') initResizeTab();
+            if(tab === 'interp') {
+                setTimeout(resizeInterpCanvas, 50); 
+            }
+            if(tab === 'compress') initDicomLab();
+        }
+
+        // --- MODULE 1: RESIZING VS RESAMPLING LOGIC ---
+        function initResizeTab() {
+            const sResize = document.getElementById('slider-resize');
+            const sResample = document.getElementById('slider-resample');
+            const vResize = document.getElementById('visual-resize');
+            const vResample = document.getElementById('visual-resample');
+            
+            // Outputs
+            const oPrint = document.getElementById('val-print-size');
+            const oDpi = document.getElementById('val-dpi');
+            const oPixCount = document.getElementById('val-pixel-count');
+            const oTotalPix = document.getElementById('val-total-pixels');
+
+            sResize.addEventListener('input', (e) => {
+                const scale = parseFloat(e.target.value);
+                // Resizing: Change CSS size, Grid stays same (background-size constant relative to element)
+                // Actually to show "Dots spread out", we scale the element BUT keep the background-size 'cover' or fixed count?
+                // Let's simulation:
+                // Size changes: 150px * scale
+                const newSize = 150 * scale;
+                vResize.style.width = newSize + 'px';
+                vResize.style.height = newSize + 'px';
+                // Dots spread out: background size scales with element
+                vResize.style.backgroundSize = (newSize/10) + 'px ' + (newSize/10) + 'px';
+                
+                // Text
+                if(scale < 1) { oPrint.textContent = "Small (High DPI)"; oDpi.textContent = "High"; }
+                else if(scale > 1) { oPrint.textContent = "Large (Low DPI)"; oDpi.textContent = "Low"; }
+                else { oPrint.textContent = "Original"; oDpi.textContent = "Normal"; }
+            });
+
+            sResample.addEventListener('input', (e) => {
+                const count = parseInt(e.target.value);
+                // Resampling: Size stays 150px, but dot density changes
+                const dotSize = 150 / count;
+                vResample.style.backgroundSize = dotSize + 'px ' + dotSize + 'px';
+                
+                oPixCount.textContent = count + "x" + count;
+                oTotalPix.textContent = count * count;
+            });
+        }
+
+
+        // --- MODULE 2: INTERPOLATION LOGIC ---
+        const canvasInterp = document.getElementById('interp-canvas');
+        const ctxInterp = canvasInterp.getContext('2d');
+        const interpTitle = document.getElementById('interp-title');
+        const interpDesc = document.getElementById('interp-desc');
+        const interpMath = document.getElementById('interp-math');
+        const interpVars = document.getElementById('interp-vars');
+        const codeInterpConst = document.getElementById('code-interp-const');
+        const pixelInfo = document.getElementById('pixel-info');
+        const pixelPreview = document.getElementById('pixel-preview');
+        const previewColorBox = document.getElementById('preview-color-box');
+        const previewRgb = document.getElementById('preview-rgb');
+
+        let interpMode = 'nearest';
+        const gridSize = 4;
+        let canvasSize = 400; 
+        let cellSize = 100;
+        
+        // Define a 4x4 Image (Colors)
+        const pixelData = [
+            ['#ef4444', '#f97316', '#f59e0b', '#eab308'], // Row 1 (Reds/Oranges)
+            ['#84cc16', '#22c55e', '#10b981', '#14b8a6'], // Row 2 (Greens)
+            ['#06b6d4', '#0ea5e9', '#3b82f6', '#6366f1'], // Row 3 (Blues)
+            ['#8b5cf6', '#a855f7', '#d946ef', '#ec4899']  // Row 4 (Purples)
+        ];
+
+        // Helper to get RGB from hex
+        function hexToRgb(hex) {
+            const result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
+            return result ? {
+                r: parseInt(result[1], 16),
+                g: parseInt(result[2], 16),
+                b: parseInt(result[3], 16)
+            } : null;
+        }
+
+        function setInterpMode(mode) {
+            interpMode = mode;
+            ['nearest', 'bilinear', 'bicubic'].forEach(m => {
+                const btn = document.getElementById(`btn-${m}`);
+                if(m === mode) btn.className = "px-3 py-1 text-xs font-bold rounded border bg-blue-100 text-blue-700 border-blue-300";
+                else btn.className = "px-3 py-1 text-xs font-bold rounded border bg-white text-slate-600 hover:bg-slate-50";
+            });
+
+            if(mode === 'nearest') {
+                interpTitle.innerText = "Nearest Neighbor (เพื่อนบ้านที่ใกล้ที่สุด)";
+                interpDesc.innerText = "คอมพิวเตอร์จะดูว่าตำแหน่งที่เราซูมเข้าไป อยู่ใกล้จุดสีไหนที่สุด ก็เอาสีนั้นมาตอบเลย (สังเกต: สีจะเปลี่ยนแบบกระโดดเป็นบล็อกๆ)";
+                interpMath.innerHTML = `$$ I'(x, y) = I(\\text{round}(x), \\text{round}(y)) $$`;
+                interpVars.innerHTML = `<b>ตัวแปร:</b><br>I'(x,y) : จุดสีผลลัพธ์<br>round() : ปัดเศษหาจุดพิกเซลที่ใกล้ที่สุด (พิกเซลเดียว)`;
+                codeInterpConst.innerText = "cv2.INTER_NEAREST";
+            } else if (mode === 'bilinear') {
+                interpTitle.innerText = "Bilinear Interpolation (เฉลี่ย 4 จุด)";
+                interpDesc.innerText = "นำสีจาก 4 จุดรอบข้างมาผสมกัน ตามระยะห่าง ยิ่งใกล้จุดไหน สีนั้นยิ่งมีผลมาก (สังเกต: สีจะไล่ระดับนุ่มนวล)";
+                interpMath.innerHTML = `$$ I(x,y) \\approx \\frac{1}{(x_2-x_1)(y_2-y_1)} \\sum I(Q_{ij}) $$`;
+                interpVars.innerHTML = `<b>ตัวแปร:</b><br>Q_{ij} : จุดสีรอบข้าง 4 จุด<br>(x_2-x_1) : ระยะห่างเพื่อคำนวณน้ำหนัก`;
+                codeInterpConst.innerText = "cv2.INTER_LINEAR";
+            } else {
+                interpTitle.innerText = "Bicubic Interpolation (เฉลี่ย 16 จุด)";
+                interpDesc.innerText = "ใช้ 16 จุดรอบข้างและสมการโค้ง (Curve) คำนวณ ทำให้การไล่สีดูเป็นธรรมชาติและคมกว่า Bilinear";
+                interpMath.innerHTML = `$$ W(x) = a|x|^3 - 5a|x|^2 + 8a|x| - 4a $$`;
+                interpVars.innerHTML = `<b>ตัวแปร:</b><br>W(x) : ฟังก์ชันน้ำหนัก (Weight)<br>a : สัมประสิทธิ์ความคมชัด (ปกติ -0.5)`;
+                codeInterpConst.innerText = "cv2.INTER_CUBIC";
+            }
+            if (typeof renderMathInElement === 'function') renderMathInElement(document.body);
+            drawInterpGrid();
+        }
+
+        function resizeInterpCanvas() {
+            const container = document.getElementById('interp-container');
+            const rect = container.getBoundingClientRect();
+            canvasSize = rect.width;
+            canvasInterp.width = canvasSize;
+            canvasInterp.height = canvasSize;
+            cellSize = canvasSize / gridSize;
+            drawInterpGrid();
+        }
+        window.addEventListener('resize', resizeInterpCanvas);
+
+        let mouseX = -1, mouseY = -1;
+        canvasInterp.addEventListener('mousemove', e => {
+            const rect = canvasInterp.getBoundingClientRect();
+            mouseX = e.clientX - rect.left;
+            mouseY = e.clientY - rect.top;
+            
+            // Show Floating Info
+            pixelPreview.style.display = 'block';
+            pixelPreview.style.left = (mouseX + 15) + 'px';
+            pixelPreview.style.top = (mouseY + 15) + 'px';
+            
+            drawInterpGrid();
+        });
+        canvasInterp.addEventListener('mouseleave', () => {
+            mouseX = -1; mouseY = -1;
+            pixelPreview.style.display = 'none';
+            drawInterpGrid();
+        });
+
+        function drawInterpGrid() {
+            ctxInterp.clearRect(0, 0, canvasSize, canvasSize);
+            
+            // 1. Draw The Underlying Pixels (The "Image")
+            for(let y=0; y<gridSize; y++) {
+                for(let x=0; x<gridSize; x++) {
+                    ctxInterp.fillStyle = pixelData[y][x];
+                    ctxInterp.fillRect(x*cellSize, y*cellSize, cellSize, cellSize);
+                }
+            }
+
+            // 2. Draw Grid Lines
+            ctxInterp.strokeStyle = 'rgba(0,0,0,0.1)';
+            ctxInterp.lineWidth = 1;
+            for(let i=0; i<=gridSize; i++) {
+                ctxInterp.beginPath(); ctxInterp.moveTo(i*cellSize, 0); ctxInterp.lineTo(i*cellSize, canvasSize); ctxInterp.stroke();
+                ctxInterp.beginPath(); ctxInterp.moveTo(0, i*cellSize); ctxInterp.lineTo(canvasSize, i*cellSize); ctxInterp.stroke();
+            }
+
+            // 3. Draw Interaction
+            if(mouseX >= 0 && mouseY >= 0) {
+                // Calculate Logic
+                const gridX = (mouseX / cellSize) - 0.5;
+                const gridY = (mouseY / cellSize) - 0.5;
+                let neighbors = [];
+                let calculatedColor = {r:0, g:0, b:0};
+
+                if (interpMode === 'nearest') {
+                    // Logic: Round to nearest int
+                    const nx = Math.min(3, Math.max(0, Math.round(gridX)));
+                    const ny = Math.min(3, Math.max(0, Math.round(gridY)));
+                    neighbors.push({x: nx, y: ny});
+                    calculatedColor = hexToRgb(pixelData[ny][nx]);
+                } 
+                else if (interpMode === 'bilinear') {
+                    // Logic: 4 neighbors
+                    const x1 = Math.floor(gridX); const y1 = Math.floor(gridY);
+                    const x2 = x1 + 1; const y2 = y1 + 1;
+                    
+                    // Simple weighted avg simulation for preview
+                    // (Clamping to 0-3 for array access)
+                    const safeX1 = Math.min(3, Math.max(0, x1)); const safeY1 = Math.min(3, Math.max(0, y1));
+                    const safeX2 = Math.min(3, Math.max(0, x2)); const safeY2 = Math.min(3, Math.max(0, y2));
+                    
+                    neighbors.push({x:safeX1, y:safeY1}, {x:safeX2, y:safeY1}, {x:safeX1, y:safeY2}, {x:safeX2, y:safeY2});
+                    
+                    // Mix color (Visual approx)
+                    const c1 = hexToRgb(pixelData[safeY1][safeX1]);
+                    const c2 = hexToRgb(pixelData[safeY1][safeX2]);
+                    const c3 = hexToRgb(pixelData[safeY2][safeX1]);
+                    const c4 = hexToRgb(pixelData[safeY2][safeX2]);
+                    
+                    const dx = Math.max(0, Math.min(1, gridX - x1));
+                    const dy = Math.max(0, Math.min(1, gridY - y1));
+                    
+                    // Top Interp
+                    const rT = c1.r * (1-dx) + c2.r * dx;
+                    const gT = c1.g * (1-dx) + c2.g * dx;
+                    const bT = c1.b * (1-dx) + c2.b * dx;
+                    // Bottom Interp
+                    const rB = c3.r * (1-dx) + c4.r * dx;
+                    const gB = c3.g * (1-dx) + c4.g * dx;
+                    const bB = c3.b * (1-dx) + c4.b * dx;
+                    
+                    calculatedColor = {
+                        r: Math.round(rT * (1-dy) + rB * dy),
+                        g: Math.round(gT * (1-dy) + gB * dy),
+                        b: Math.round(bT * (1-dy) + bB * dy)
+                    };
+                }
+                else {
+                    // Bicubic (Visualizing 16 neighbors)
+                    const x1 = Math.floor(gridX); const y1 = Math.floor(gridY);
+                    for(let i=-1; i<=2; i++) {
+                        for(let j=-1; j<=2; j++) {
+                            const nx = Math.min(3, Math.max(0, x1+i));
+                            const ny = Math.min(3, Math.max(0, y1+j));
+                            neighbors.push({x: nx, y: ny});
+                        }
+                    }
+                    // For preview, using simple retrieval for demo stability
+                    const nx = Math.min(3, Math.max(0, Math.round(gridX)));
+                    const ny = Math.min(3, Math.max(0, Math.round(gridY)));
+                    calculatedColor = hexToRgb(pixelData[ny][nx]); 
+                }
+
+                // Update Preview Box
+                previewColorBox.style.backgroundColor = `rgb(${calculatedColor.r}, ${calculatedColor.g}, ${calculatedColor.b})`;
+                previewRgb.innerText = `RGB(${calculatedColor.r}, ${calculatedColor.g}, ${calculatedColor.b})`;
+
+                // Draw Connecting Lines (WHITE)
+                ctxInterp.strokeStyle = '#ffffff'; 
+                ctxInterp.lineWidth = 2;
+                ctxInterp.setLineDash([5, 3]);
+                
+                // Unique neighbors
+                const uniqueNeighbors = [];
+                const visited = new Set();
+                neighbors.forEach(n => {
+                    const key = `${n.x},${n.y}`;
+                    if(!visited.has(key)) { visited.add(key); uniqueNeighbors.push(n); }
+                });
+
+                uniqueNeighbors.forEach(n => {
+                    const targetCx = (n.x + 0.5) * cellSize;
+                    const targetCy = (n.y + 0.5) * cellSize;
+                    
+                    // Line to neighbor center
+                    ctxInterp.beginPath();
+                    ctxInterp.moveTo(mouseX, mouseY);
+                    ctxInterp.lineTo(targetCx, targetCy);
+                    ctxInterp.stroke();
+
+                    // Circle on neighbor center
+                    ctxInterp.beginPath();
+                    ctxInterp.arc(targetCx, targetCy, 4, 0, Math.PI*2);
+                    ctxInterp.fillStyle = 'white';
+                    ctxInterp.fill();
+                    ctxInterp.stroke();
+                });
+                
+                ctxInterp.setLineDash([]); // Reset
+
+                // Draw Cursor Point
+                ctxInterp.beginPath();
+                ctxInterp.arc(mouseX, mouseY, 6, 0, Math.PI*2);
+                ctxInterp.fillStyle = 'white';
+                ctxInterp.strokeStyle = 'black';
+                ctxInterp.lineWidth = 2;
+                ctxInterp.fill();
+                ctxInterp.stroke();
+            }
+        }
+
+
+        
+        // --- MODULE 3 (Replaced): DICOM Compression Lab (from tab3.html) ---
+        let dicomLabInitialized = false;
+        function initDicomLab() {
+            if (dicomLabInitialized) return;
+            dicomLabInitialized = true;
+            try { lucide.createIcons(); } catch (e) {}
+            // Init default phantom + first render
+            if (typeof generatePhantom === 'function') generatePhantom();
+            if (typeof processCompression === 'function') processCompression();
+        }
+
+// ---------------------------------------------------------
+        // State & Elements
+        // ---------------------------------------------------------
+        const UI = {
+            uploadBtn: document.getElementById('image-upload'),
+            radios: document.querySelectorAll('input[name="compType"]'),
+            lblLossless: document.getElementById('lbl-lossless'),
+            lblLossy: document.getElementById('lbl-lossy'),
+            qualityControl: document.getElementById('quality-control'),
+            qualitySlider: document.getElementById('quality-slider'),
+            qualityVal: document.getElementById('quality-val'),
+            toggleDiff: document.getElementById('toggle-diff'),
+            metricSize: document.getElementById('metric-size'),
+            metricRatio: document.getElementById('metric-ratio'),
+            metricStatus: document.getElementById('metric-status'),
+            metricFidelity: document.getElementById('metric-fidelity'),
+            fidelityBar: document.getElementById('fidelity-bar'),
+            titleComp: document.getElementById('view-title-comp'),
+            
+            wrapOrig: document.getElementById('wrapper-orig'),
+            canvOrig: document.getElementById('canvas-orig'),
+            loupeOrig: document.getElementById('loupe-orig'),
+            lCanvOrig: document.getElementById('loupe-canvas-orig'),
+            
+            wrapComp: document.getElementById('wrapper-comp'),
+            canvComp: document.getElementById('canvas-comp'),
+            loupeComp: document.getElementById('loupe-comp'),
+            lCanvComp: document.getElementById('loupe-canvas-comp'),
+        };
+
+        const ctxOrig = UI.canvOrig.getContext('2d', { willReadFrequently: true });
+        const ctxComp = UI.canvComp.getContext('2d', { willReadFrequently: true });
+        const lCtxOrig = UI.lCanvOrig.getContext('2d');
+        const lCtxComp = UI.lCanvComp.getContext('2d');
+        
+        // Memory Canvas สำหรับประมวลผล
+        const memCanvas = document.createElement('canvas');
+        memCanvas.width = 512; memCanvas.height = 512;
+        const mCtx = memCanvas.getContext('2d', { willReadFrequently: true });
+
+        // ---------------------------------------------------------
+        // 1. ฟังก์ชันอัปโหลดภาพ (Image Upload)
+        // ---------------------------------------------------------
+        UI.uploadBtn.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = (event) => {
+                const img = new Image();
+                img.onload = () => {
+                    // ล้างหน้าจอเดิม
+                    ctxOrig.fillStyle = '#000000';
+                    ctxOrig.fillRect(0, 0, 512, 512);
+                    
+                    // คำนวณสัดส่วนเพื่อให้ภาพอยู่ตรงกลาง (Fit within 512x512)
+                    const scale = Math.min(512 / img.width, 512 / img.height);
+                    const drawWidth = img.width * scale;
+                    const drawHeight = img.height * scale;
+                    const drawX = (512 - drawWidth) / 2;
+                    const drawY = (512 - drawHeight) / 2;
+                    
+                    // วาดภาพใหม่ลง Canvas หลัก
+                    ctxOrig.drawImage(img, drawX, drawY, drawWidth, drawHeight);
+                    
+                    // กระตุ้นให้ประมวลผลใหม่
+                    processCompression();
+                };
+                img.src = event.target.result;
+            };
+            reader.readAsDataURL(file);
+        });
+
+        // ---------------------------------------------------------
+        // 2. สร้างภาพจำลองทางการแพทย์ (ถ้าไม่อัปโหลดรูป)
+        // ---------------------------------------------------------
+        function generatePhantom() {
+            ctxOrig.fillStyle = '#000000';
+            ctxOrig.fillRect(0, 0, 512, 512);
+
+            ctxOrig.fillStyle = '#E0E0E0';
+            ctxOrig.beginPath(); ctxOrig.ellipse(256, 256, 200, 230, 0, 0, Math.PI * 2); ctxOrig.fill();
+
+            ctxOrig.fillStyle = '#606060';
+            ctxOrig.beginPath(); ctxOrig.ellipse(256, 256, 180, 210, 0, 0, Math.PI * 2); ctxOrig.fill();
+
+            ctxOrig.fillStyle = '#111111';
+            ctxOrig.beginPath(); ctxOrig.ellipse(220, 256, 20, 70, 0.2, 0, Math.PI * 2); ctxOrig.fill();
+            ctxOrig.beginPath(); ctxOrig.ellipse(292, 256, 20, 70, -0.2, 0, Math.PI * 2); ctxOrig.fill();
+
+            ctxOrig.fillStyle = '#A0A0A0';
+            ctxOrig.beginPath(); ctxOrig.arc(360, 180, 25, 0, Math.PI * 2); ctxOrig.fill();
+            
+            ctxOrig.strokeStyle = '#D0D0D0';
+            ctxOrig.lineWidth = 2;
+            ctxOrig.beginPath(); ctxOrig.arc(360, 180, 15, 0, Math.PI * 2); ctxOrig.stroke();
+
+            const imgData = ctxOrig.getImageData(0, 0, 512, 512);
+            const data = imgData.data;
+            for (let i = 0; i < data.length; i += 4) {
+                if (data[i] === 0) continue; 
+                const noise = (Math.random() - 0.5) * 12; 
+                data[i] = Math.min(255, Math.max(0, data[i] + noise));
+                data[i+1] = data[i]; data[i+2] = data[i];
+            }
+            ctxOrig.putImageData(imgData, 0, 0);
+        }
+
+        // ---------------------------------------------------------
+        // 3. จำลองกระบวนการบีบอัด
+        // ---------------------------------------------------------
+        function processCompression() {
+            const compType = document.querySelector('input[name="compType"]:checked').value;
+            const quality = parseInt(UI.qualitySlider.value);
+            const showDiff = UI.toggleDiff.checked;
+
+            if (compType === 'lossless') {
+                mCtx.drawImage(UI.canvOrig, 0, 0);
+                UI.titleComp.innerHTML = showDiff ? '<span class="w-2 h-2 rounded-full bg-gray-500"></span> Difference Map (ไม่มีส่วนต่าง)' : '<span class="w-2 h-2 rounded-full bg-blue-500"></span> หลังบีบอัด (Lossless)';
+                UI.titleComp.className = "font-semibold text-sm tracking-wide text-blue-300 flex items-center gap-2";
+            } else {
+                // จำลอง Artifacts แบบสมจริงขึ้น (Blocky + Blur)
+                const scale = Math.max(0.02, quality / 100); 
+                const tempCanvas = document.createElement('canvas');
+                tempCanvas.width = Math.floor(512 * scale);
+                tempCanvas.height = Math.floor(512 * scale);
+                const tCtx = tempCanvas.getContext('2d');
+                
+                tCtx.drawImage(UI.canvOrig, 0, 0, tempCanvas.width, tempCanvas.height);
+                
+                // ถ้าระดับคุณภาพต่ำมากๆ ให้เกิดรอยหยัก (Nearest Neighbor) ผสมกับความเบลอ
+                mCtx.imageSmoothingEnabled = quality > 30; 
+                mCtx.drawImage(tempCanvas, 0, 0, 512, 512);
+                
+                UI.titleComp.innerHTML = showDiff ? '<span class="w-2 h-2 rounded-full bg-white"></span> Difference Map (ส่วนที่สูญเสีย)' : `<span class="w-2 h-2 rounded-full bg-orange-500"></span> หลังบีบอัด (Lossy ${quality}%)`;
+                UI.titleComp.className = "font-semibold text-sm tracking-wide text-orange-400 flex items-center gap-2";
+            }
+
+            renderDisplayAndMetrics(compType, quality, showDiff);
+        }
+
+        // ---------------------------------------------------------
+        // 4. แสดงผล และคำนวณสถิติ
+        // ---------------------------------------------------------
+        function renderDisplayAndMetrics(compType, quality, showDiff) {
+            const origData = ctxOrig.getImageData(0, 0, 512, 512).data;
+            const compData = mCtx.getImageData(0, 0, 512, 512).data;
+            const diffImgData = ctxComp.createImageData(512, 512);
+            const dData = diffImgData.data;
+
+            let mse = 0; 
+            let totalPixels = 512 * 512;
+
+            for (let i = 0; i < origData.length; i += 4) {
+                // คำนวณเฉพาะช่อง R เพื่อความรวดเร็ว (อิงลูมิแนนซ์คร่าวๆ)
+                let diff = Math.abs(origData[i] - compData[i]);
+                mse += (diff * diff);
+
+                if (showDiff) {
+                    let visualDiff = Math.min(255, diff * 5); 
+                    dData[i] = visualDiff;     // R
+                    dData[i+1] = visualDiff;   // G
+                    dData[i+2] = visualDiff;   // B
+                    dData[i+3] = 255;          // A
+                }
+            }
+
+            if (showDiff) {
+                ctxComp.putImageData(diffImgData, 0, 0);
+            } else {
+                ctxComp.putImageData(mCtx.getImageData(0, 0, 512, 512), 0, 0);
+            }
+
+            mse = mse / totalPixels;
+            let rmse = Math.sqrt(mse);
+            let fidelity = 100;
+            if (compType === 'lossy') {
+                fidelity = 100 - ((rmse / 255) * 100 * 3.5); 
+                fidelity = Math.max(0, Math.min(100, fidelity));
+            }
+
+            updateStatsUI(compType, quality, fidelity);
+        }
+
+        function updateStatsUI(compType, quality, fidelity) {
+            let ratio, sizeKB;
+            
+            if (compType === 'lossless') {
+                ratio = 2.0; 
+                sizeKB = 512 / ratio;
+                UI.fidelityBar.className = "bg-green-500 h-2 rounded-full transition-all duration-300";
+                UI.metricFidelity.className = "font-bold text-green-600 text-lg";
+                
+                UI.metricStatus.className = "px-2 py-1.5 rounded-md text-xs font-medium bg-green-100 text-green-700 flex items-center gap-1.5 justify-center transition-colors";
+                UI.metricStatus.innerHTML = `<i data-lucide="check-circle" class="w-3.5 h-3.5 flex-shrink-0"></i> <span>ข้อมูลสมบูรณ์ 100% เหมาะสำหรับวินิจฉัยโรค (Diagnostic)</span>`;
+            } else {
+                ratio = 3 + ((100 - quality) * 0.4);
+                sizeKB = 512 / ratio;
+                
+                if (fidelity > 90) {
+                    UI.fidelityBar.className = "bg-yellow-400 h-2 rounded-full transition-all duration-300";
+                    UI.metricFidelity.className = "font-bold text-yellow-600 text-lg";
+                    UI.metricStatus.className = "px-2 py-1.5 rounded-md text-xs font-medium bg-yellow-100 text-yellow-700 flex items-center gap-1.5 justify-center transition-colors";
+                    UI.metricStatus.innerHTML = `<i data-lucide="alert-triangle" class="w-3.5 h-3.5 flex-shrink-0"></i> <span>ใช้ดูอ้างอิงเบื้องต้นได้ (Reference only)</span>`;
+                } else {
+                    UI.fidelityBar.className = "bg-red-500 h-2 rounded-full transition-all duration-300";
+                    UI.metricFidelity.className = "font-bold text-red-600 text-lg";
+                    UI.metricStatus.className = "px-2 py-1.5 rounded-md text-xs font-medium bg-red-100 text-red-700 flex items-center gap-1.5 justify-center transition-colors";
+                    UI.metricStatus.innerHTML = `<i data-lucide="x-circle" class="w-3.5 h-3.5 flex-shrink-0"></i> <span>ห้ามใช้วินิจฉัย! รายละเอียดสูญเสียเกินเกณฑ์</span>`;
+                }
+            }
+
+            UI.metricFidelity.textContent = `${fidelity.toFixed(1)}%`;
+            UI.fidelityBar.style.width = `${fidelity}%`;
+            UI.metricSize.textContent = `${Math.round(sizeKB)} KB`;
+            UI.metricRatio.textContent = `${ratio.toFixed(1)} : 1`;
+}
+
+        // ---------------------------------------------------------
+        // 5. แว่นขยายคู่ซิงโครไนซ์ (Synchronized Loupes)
+        // ---------------------------------------------------------
+        function handleMouseMove(e, sourceWrapper) {
+            const rect = sourceWrapper.getBoundingClientRect();
+            const px = (e.clientX - rect.left) / rect.width;
+            const py = (e.clientY - rect.top) / rect.height;
+
+            if (px < 0 || px > 1 || py < 0 || py > 1) {
+                hideLoupes(); return;
+            }
+
+            showLoupes();
+            updateLoupe(UI.canvOrig, lCtxOrig, UI.loupeOrig, px, py, rect);
+            updateLoupe(UI.canvComp, lCtxComp, UI.loupeComp, px, py, rect);
+        }
+
+        function updateLoupe(sourceCanvas, targetCtx, loupeDiv, px, py, rect) {
+            const cx = px * 512;
+            const cy = py * 512;
+
+            // รัศมีแว่นขยาย 70px (140px width)
+            const divX = (px * rect.width) - 70;
+            const divY = (py * rect.height) - 70;
+            
+            loupeDiv.style.left = `${divX}px`;
+            loupeDiv.style.top = `${divY}px`;
+
+            // ซูม 4 เท่า (25x25 ขยายเป็น 100x100)
+            const zoom = 4;
+            const cSize = 100 / zoom;
+            
+            targetCtx.imageSmoothingEnabled = false;
+            targetCtx.clearRect(0, 0, 100, 100);
+            targetCtx.drawImage(
+                sourceCanvas,
+                cx - (cSize/2), cy - (cSize/2), cSize, cSize,
+                0, 0, 100, 100
+            );
+        }
+
+        function showLoupes() {
+            UI.loupeOrig.style.display = 'block';
+            UI.loupeComp.style.display = 'block';
+        }
+
+        function hideLoupes() {
+            UI.loupeOrig.style.display = 'none';
+            UI.loupeComp.style.display = 'none';
+        }
+
+        UI.wrapOrig.addEventListener('mousemove', (e) => handleMouseMove(e, UI.wrapOrig));
+        UI.wrapComp.addEventListener('mousemove', (e) => handleMouseMove(e, UI.wrapComp));
+        UI.wrapOrig.addEventListener('mouseleave', hideLoupes);
+        UI.wrapComp.addEventListener('mouseleave', hideLoupes);
+
+        // ---------------------------------------------------------
+        // Event Listeners (Controls)
+        // ---------------------------------------------------------
+        UI.radios.forEach(radio => {
+            radio.addEventListener('change', (e) => {
+                if (e.target.value === 'lossy') {
+                    UI.lblLossy.classList.add('radio-active', 'border-blue-500');
+                    UI.lblLossy.classList.remove('border-gray-100');
+                    UI.lblLossless.classList.remove('radio-active');
+                    UI.lblLossless.classList.add('border-gray-100');
+                    UI.qualityControl.classList.remove('opacity-50', 'pointer-events-none');
+                } else {
+                    UI.lblLossless.classList.add('radio-active', 'border-blue-500');
+                    UI.lblLossless.classList.remove('border-gray-100');
+                    UI.lblLossy.classList.remove('radio-active');
+                    UI.lblLossy.classList.add('border-gray-100');
+                    UI.qualityControl.classList.add('opacity-50', 'pointer-events-none');
+                }
+                processCompression();
+            });
+        });
+
+        // ทำให้กดที่ Card โหมดแล้วเปลี่ยน Radio ได้เลย
+        UI.lblLossless.addEventListener('click', () => {
+            document.querySelector('input[value="lossless"]').checked = true;
+            document.querySelector('input[value="lossless"]').dispatchEvent(new Event('change'));
+        });
+        UI.lblLossy.addEventListener('click', () => {
+            document.querySelector('input[value="lossy"]').checked = true;
+            document.querySelector('input[value="lossy"]').dispatchEvent(new Event('change'));
+        });
+
+        UI.qualitySlider.addEventListener('input', (e) => {
+            UI.qualityVal.textContent = `${e.target.value}%`;
+            processCompression();
+        });
+
+        UI.toggleDiff.addEventListener('change', processCompression);
+
+// Initialize First Tab
+        initResizeTab();
+
+    </script>
+</body>
+</html>
